@@ -89,6 +89,10 @@ try {
     info.push(GREEN + "\\ud83c\\udfae" + R);
   }
 
+  if (state.whatsapp) {
+    info.push(GREEN + "\\ud83d\\udcf1" + R);
+  }
+
   var mid = " " + info.join(" " + B + " ") + " ";
 
   process.stdout.write(HEADER + "\\n" + B + mid + B + "\\n" + FOOTER);
@@ -200,6 +204,7 @@ export async function start(args: string[] = []) {
   let hasTriggerFlag = false;
   let telegramFlag = false;
   let discordFlag = false;
+  let whatsappFlag = false;
   let debugFlag = false;
   let webFlag = false;
   let replaceExistingFlag = false;
@@ -216,6 +221,8 @@ export async function start(args: string[] = []) {
       telegramFlag = true;
     } else if (arg === "--discord") {
       discordFlag = true;
+    } else if (arg === "--whatsapp") {
+      whatsappFlag = true;
     } else if (arg === "--debug") {
       debugFlag = true;
     } else if (arg === "--web") {
@@ -241,7 +248,7 @@ export async function start(args: string[] = []) {
   }
   const payload = payloadParts.join(" ").trim();
   if (hasPromptFlag && !payload) {
-    console.error("Usage: claudeclaw start --prompt <prompt> [--trigger] [--telegram] [--discord] [--debug] [--web] [--web-port <port>] [--replace-existing]");
+    console.error("Usage: claudeclaw start --prompt <prompt> [--trigger] [--telegram] [--discord] [--whatsapp] [--debug] [--web] [--web-port <port>] [--replace-existing]");
     process.exit(1);
   }
   if (!hasPromptFlag && payload) {
@@ -254,6 +261,10 @@ export async function start(args: string[] = []) {
   }
   if (discordFlag && !hasTriggerFlag) {
     console.error("`--discord` with `start` requires `--trigger`.");
+    process.exit(1);
+  }
+  if (whatsappFlag && !hasTriggerFlag) {
+    console.error("`--whatsapp` with `start` requires `--trigger`.");
     process.exit(1);
   }
   if (hasPromptFlag && !hasTriggerFlag && (webFlag || webPortFlag !== null)) {
@@ -318,9 +329,11 @@ export async function start(args: string[] = []) {
   await writePidFile();
   let web: WebServerHandle | null = null;
   let discordStopGateway: (() => void) | null = null;
+  let whatsappStopBridge: (() => void) | null = null;
 
   async function shutdown() {
     if (discordStopGateway) discordStopGateway();
+    if (whatsappStopBridge) whatsappStopBridge();
     if (web) web.stop();
     await teardownStatusline();
     await cleanupPidFile();
@@ -394,6 +407,30 @@ export async function start(args: string[] = []) {
 
   await initDiscord(currentSettings.discord.token);
   if (!discordToken) console.log("  Discord: not configured");
+
+  // --- WhatsApp ---
+  let whatsappEnabled = false;
+  let whatsappSend: ((to: string, text: string) => Promise<void>) | null = null;
+
+  async function initWhatsApp(enabled: boolean) {
+    if (enabled && !whatsappEnabled) {
+      const { startBridge, sendMessage, stopBridge } = await import("./whatsapp");
+      startBridge(debugFlag);
+      whatsappStopBridge = stopBridge;
+      whatsappSend = sendMessage;
+      whatsappEnabled = true;
+      console.log(`[${ts()}] WhatsApp: enabled`);
+    } else if (!enabled && whatsappEnabled) {
+      if (whatsappStopBridge) whatsappStopBridge();
+      whatsappStopBridge = null;
+      whatsappSend = null;
+      whatsappEnabled = false;
+      console.log(`[${ts()}] WhatsApp: disabled`);
+    }
+  }
+
+  await initWhatsApp(currentSettings.whatsapp.enabled);
+  if (!whatsappEnabled) console.log("  WhatsApp: not configured");
 
   function isAddrInUse(err: unknown): boolean {
     if (!err || typeof err !== "object") return false;
@@ -519,6 +556,16 @@ export async function start(args: string[] = []) {
     }
   }
 
+  function forwardToWhatsApp(label: string, result: { exitCode: number; stdout: string; stderr: string }) {
+    if (!whatsappSend || !currentSettings.whatsapp.masterNumber) return;
+    const text = result.exitCode === 0
+      ? `${label ? `[${label}]\n` : ""}${result.stdout || "(empty)"}`
+      : `${label ? `[${label}] ` : ""}error (exit ${result.exitCode}): ${result.stderr || "Unknown"}`;
+    whatsappSend(currentSettings.whatsapp.masterNumber, text).catch((err) =>
+      console.error(`[WhatsApp] Failed to forward to master: ${err}`)
+    );
+  }
+
   // --- Heartbeat scheduling ---
   function scheduleHeartbeat() {
     if (heartbeatTimer) clearTimeout(heartbeatTimer);
@@ -568,6 +615,7 @@ export async function start(args: string[] = []) {
           if (shouldForward) {
             forwardToTelegram("", r);
             forwardToDiscord("", r);
+            if (currentSettings.whatsapp.alerts.forwardHeartbeat) forwardToWhatsApp("", r);
           }
         });
       nextHeartbeatAt = nextAllowedHeartbeatAt(
@@ -593,6 +641,7 @@ export async function start(args: string[] = []) {
     console.log(triggerResult.stdout);
     if (telegramFlag) forwardToTelegram("", triggerResult);
     if (discordFlag) forwardToDiscord("", triggerResult);
+    if (whatsappFlag) forwardToWhatsApp("", triggerResult);
     if (triggerResult.exitCode !== 0) {
       console.error(`[${ts()}] Startup trigger failed (exit ${triggerResult.exitCode}). Daemon will continue running.`);
     }
@@ -658,6 +707,9 @@ export async function start(args: string[] = []) {
 
       // Discord changes
       await initDiscord(newSettings.discord.token);
+
+      // WhatsApp changes
+      await initWhatsApp(newSettings.whatsapp.enabled);
     } catch (err) {
       console.error(`[${ts()}] Hot-reload error:`, err);
     }
@@ -677,6 +729,7 @@ export async function start(args: string[] = []) {
       security: currentSettings.security.level,
       telegram: !!currentSettings.telegram.token,
       discord: !!currentSettings.discord.token,
+      whatsapp: currentSettings.whatsapp.enabled,
       startedAt: daemonStartedAt,
       web: {
         enabled: !!web,
@@ -700,6 +753,7 @@ export async function start(args: string[] = []) {
             if (job.notify === "error" && r.exitCode === 0) return;
             forwardToTelegram(job.name, r);
             forwardToDiscord(job.name, r);
+            if (currentSettings.whatsapp.alerts.forwardJobs) forwardToWhatsApp(job.name, r);
           })
           .finally(async () => {
             if (job.recurring) return;

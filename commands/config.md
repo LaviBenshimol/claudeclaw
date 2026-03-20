@@ -31,6 +31,13 @@ Parse `$ARGUMENTS` to identify what the user wants. If no arguments are given, s
    - Token: (first 5 chars + "..." or "not configured")
    - Allowed users: (list IDs or "none")
 
+   **WhatsApp**
+   - Enabled: yes/no
+   - Master number: (show last 4 digits or "not set")
+   - Allowed numbers: (list or "master only")
+   - Groups: enabled/disabled, mentionOnly: yes/no
+   - Alerts: heartbeat, jobs, newContact (show each yes/no)
+
    **Security**
    - Level: (locked/strict/moderate/unrestricted)
    - Allowed tools: (list or "default")
@@ -111,6 +118,65 @@ Disable Telegram integration.
 1. Read `.claude/claudeclaw/settings.json`.
 2. Set `telegram.token` to `""` and `telegram.allowedUserIds` to `[]`.
 3. Write and confirm.
+
+### `whatsapp on` / `whatsapp enable`
+
+Enable WhatsApp integration.
+
+1. Read `.claude/claudeclaw/settings.json`.
+2. Set `whatsapp.enabled` to `true`.
+3. If `whatsapp.masterNumber` is empty, ask for it in free-form text before enabling.
+4. Write and confirm. Note: restart the daemon to pick up the change, or wait 30s for hot-reload.
+
+### `whatsapp off` / `whatsapp disable`
+
+Disable WhatsApp integration.
+
+1. Read `.claude/claudeclaw/settings.json`.
+2. Set `whatsapp.enabled` to `false`.
+3. Write and confirm.
+
+### `whatsapp master <number>` / `whatsapp master`
+
+Set the master (owner) phone number.
+
+1. If number is in `$ARGUMENTS`, use it directly.
+2. Otherwise, ask in free-form text: "What is your phone number? Format: country code + number without + (e.g. 972501234567)"
+3. Read `.claude/claudeclaw/settings.json`.
+4. Set `whatsapp.masterNumber` to the number.
+5. Write and confirm.
+
+### `whatsapp allow <numbers>` / `whatsapp numbers`
+
+Set additional allowed phone numbers.
+
+1. Parse comma-separated numbers from `$ARGUMENTS`.
+2. Otherwise, ask in free-form text.
+3. Set `whatsapp.allowedNumbers` to the array.
+4. Write and confirm.
+
+### `whatsapp groups on` / `whatsapp groups off`
+
+Toggle group chat support.
+
+1. Set `whatsapp.groups.enabled` to `true` or `false`.
+2. Write and confirm.
+
+### `whatsapp alerts <setting> on/off`
+
+Toggle individual alert settings. Settings: `heartbeat`, `jobs`, `newContact`.
+
+1. Parse which alert and whether on/off from `$ARGUMENTS`.
+2. Set the corresponding `whatsapp.alerts.*` field.
+3. Write and confirm.
+
+### `whatsapp disconnect`
+
+Disconnect the WhatsApp session (unlink the device).
+
+1. Call `POST http://127.0.0.1:4633/disconnect` to log out and clear auth state.
+2. Confirm to the user that WhatsApp has been disconnected.
+3. Note: to re-connect, restart the daemon — a new QR code will appear.
 
 ### `model <name>` / `model`
 
@@ -226,6 +292,13 @@ Reset all settings to defaults.
      "telegram": {
        "token": "",
        "allowedUserIds": []
+     },
+     "whatsapp": {
+       "enabled": false,
+       "masterNumber": "",
+       "allowedNumbers": [],
+       "groups": { "enabled": false, "allowedGroups": [], "mentionOnly": true },
+       "alerts": { "forwardHeartbeat": true, "forwardJobs": true, "newContact": true }
      },
      "security": {
        "level": "moderate",

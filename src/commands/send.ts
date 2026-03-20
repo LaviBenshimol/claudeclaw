@@ -5,10 +5,11 @@ import { loadSettings, initConfig } from "../config";
 export async function send(args: string[]) {
   const telegramFlag = args.includes("--telegram");
   const discordFlag = args.includes("--discord");
-  const message = args.filter((a) => a !== "--telegram" && a !== "--discord").join(" ");
+  const whatsappFlag = args.includes("--whatsapp");
+  const message = args.filter((a) => a !== "--telegram" && a !== "--discord" && a !== "--whatsapp").join(" ");
 
   if (!message) {
-    console.error("Usage: claudeclaw send <message> [--telegram] [--discord]");
+    console.error("Usage: claudeclaw send <message> [--telegram] [--discord] [--whatsapp]");
     process.exit(1);
   }
 
@@ -96,6 +97,34 @@ export async function send(args: string[]) {
       }
     }
     console.log("Sent to Discord.");
+  }
+
+  if (whatsappFlag) {
+    const settings = await loadSettings();
+    const masterNumber = settings.whatsapp.masterNumber;
+
+    if (!masterNumber) {
+      console.error("WhatsApp master number is not configured in settings.");
+      process.exit(1);
+    }
+
+    const waText = result.exitCode === 0
+      ? result.stdout || "(empty)"
+      : `error (exit ${result.exitCode}): ${result.stderr || "Unknown"}`;
+
+    try {
+      const res = await fetch(`http://127.0.0.1:4633/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to: masterNumber, text: waText }),
+      });
+      if (!res.ok) {
+        console.error(`Failed to send to WhatsApp: ${res.statusText}`);
+      }
+    } catch (err) {
+      console.error(`Failed to send to WhatsApp: ${err instanceof Error ? err.message : err}`);
+    }
+    console.log("Sent to WhatsApp.");
   }
 
   if (result.exitCode !== 0) process.exit(result.exitCode);

@@ -4,122 +4,132 @@ description: Start daemon mode or run one-shot prompt/trigger
 
 Start the heartbeat daemon for this project. Follow these steps exactly:
 
-1. **Block home-directory starts (CRITICAL, BLOCKER)**:
-   - Run `pwd` and `echo "$HOME"`.
-   - If `pwd` equals `$HOME`, STOP immediately.
-   - Tell the user exactly:
-     - "CRITICAL BLOCKER: For security reasons, close this session and start a new one from the folder you want to initialize ClaudeClaw in."
-   - Do not continue with any other step until they restart from a non-home project directory.
 
-2. **Runtime checker (Bun + Node)**:
-   - Run:
-     ```bash
-     which bun
-     which node
-     ```
-   - If `bun` is missing:
-     - Tell the user Bun is required and will be auto-installed.
-     - Run:
-       ```bash
-       curl -fsSL https://bun.sh/install | bash
-       ```
-     - Then source the shell profile to make `bun` available in the current session:
-       ```bash
-       source ~/.bashrc 2>/dev/null || source ~/.zshrc 2>/dev/null || true
-       ```
-     - Verify again with `which bun`. If still not found, tell the user installation failed and to install manually from https://bun.sh, then exit.
-     - Tell the user Bun was auto-installed successfully.
-   - If `node` is missing:
-     - Tell the user Node.js is required for the OGG converter helper.
-     - Ask them to install Node.js LTS and rerun start, then exit.
+1.  **Block home-directory starts (CRITICAL, BLOCKER)**:
+    - Run `pwd` and `echo "$HOME"`.
+    - If `pwd` equals `$HOME`, STOP immediately.
+    - Tell the user exactly:
+      - "CRITICAL BLOCKER: For security reasons, close this session and start a new one from the folder you want to initialize ClaudeClaw in."
+    - Do not continue with any other step until they restart from a non-home project directory.
 
-3. **Check existing config**: Read `.claude/claudeclaw/settings.json` (if it exists). Determine which sections are already configured:
-   - **Heartbeat configured** = `heartbeat.enabled` is `true` AND `heartbeat.prompt` is non-empty
-   - **Telegram configured** = `telegram.token` is non-empty
-   - **Discord configured** = `discord.token` is non-empty
-   - **Security configured** = `security.level` exists and is not `"moderate"` (the default), OR `security.allowedTools`/`security.disallowedTools` are non-empty
+2.  **Runtime checker (Bun + Node)**:
+    - Run:
+      ```bash
+      which bun
+      which node
+      ```
+    - If `bun` is missing:
+      - Tell the user Bun is required and will be auto-installed.
+      - Run:
+        ```bash
+        curl -fsSL https://bun.sh/install | bash
+        ```
+      - Then source the shell profile to make `bun` available in the current session:
+        ```bash
+        source ~/.bashrc 2>/dev/null || source ~/.zshrc 2>/dev/null || true
+        ```
+      - Verify again with `which bun`. If still not found, tell the user installation failed and to install manually from https://bun.sh, then exit.
+      - Tell the user Bun was auto-installed successfully.
+    - If `node` is missing:
+      - Tell the user Node.js is required for the OGG converter helper.
+      - Ask them to install Node.js LTS and rerun start, then exit.
 
-4. **Interactive setup — smart mode** (BEFORE launching the daemon):
+3.  **Check existing config**: Read `.claude/claudeclaw/settings.json` (if it exists). Determine which sections are already configured:
+    - **Heartbeat configured** = `heartbeat.enabled` is `true` AND `heartbeat.prompt` is non-empty
+    - **Telegram configured** = `telegram.token` is non-empty
+    - **Discord configured** = `discord.token` is non-empty
+    - **WhatsApp configured** = `whatsapp.enabled` is `true` AND `whatsapp.masterNumber` is non-empty
+    - **Security configured** = `security.level` exists and is not `"moderate"` (the default), OR `security.allowedTools`/`security.disallowedTools` are non-empty
 
-   **If ALL three sections are already configured**, show a summary of the current config and ask ONE question:
+4.  **Interactive setup — smart mode** (BEFORE launching the daemon):
 
-   Use AskUserQuestion:
-   - "Your settings are already configured. Want to change anything?" (header: "Settings", options: "Keep current settings", "Reconfigure")
+    **If ALL three sections are already configured**, show a summary of the current config and ask ONE question:
 
-   If they choose "Keep current settings", skip to step 6 (first contact question).
-   If they choose "Reconfigure", proceed to step 5 below as if nothing was configured.
+    Use AskUserQuestion:
+    - "Your settings are already configured. Want to change anything?" (header: "Settings", options: "Keep current settings", "Reconfigure")
 
-   **If SOME sections are configured and others are not**, show the already-configured sections as a summary, then only ask about the unconfigured sections in step 5.
+    If they choose "Keep current settings", skip to step 6 (first contact question).
+    If they choose "Reconfigure", proceed to step 5 below as if nothing was configured.
 
-   **If NOTHING is configured** (fresh install), ask about all three sections in step 5.
+    **If SOME sections are configured and others are not**, show the already-configured sections as a summary, then only ask about the unconfigured sections in step 5.
 
-5. **Ask setup questions**:
+    **If NOTHING is configured** (fresh install), ask about all three sections in step 5.
 
-   Use **AskUserQuestion** to ask all unconfigured sections at once (up to 3 questions in one call):
+5.  **Ask setup questions**:
 
-   - **Model** (always ask if `model` is empty/unset): "Which Claude model should ClaudeClaw use?" (header: "Model", options: "opus (default)", "sonnet", "haiku", "glm")
-   - **If heartbeat is NOT configured**: "Enable heartbeat? Example: I can remind you to drink water every 30 minutes, or you can fully customize what runs." (header: "Heartbeat", options: "Yes" / "No")
-   - **If Telegram is NOT configured**: "Configure Telegram? Recommended if you want it 24/7 live." (header: "Telegram", options: "Yes" / "No")
-   - **If Discord is NOT configured**: "Configure Discord? Connect your bot to Discord servers." (header: "Discord", options: "Yes" / "No")
-   - **If security is NOT configured**: "What security level for Claude?" (header: "Security", options:
-     - "Moderate (Recommended)" (description: "Full access scoped to project directory")
-     - "Locked" (description: "Read-only — can only search and read files, no edits, bash, or web")
-     - "Strict" (description: "Can edit files but no bash or web access")
-     - "Unrestricted" (description: "Full access with no directory restriction — dangerous"))
+    Use **AskUserQuestion** to ask all unconfigured sections at once (up to 3 questions in one call):
 
-   Then, based on their answers:
+    - **Model** (always ask if `model` is empty/unset): "Which Claude model should ClaudeClaw use?" (header: "Model", options: "opus (default)", "sonnet", "haiku", "glm")
+    - **If heartbeat is NOT configured**: "Enable heartbeat? Example: I can remind you to drink water every 30 minutes, or you can fully customize what runs." (header: "Heartbeat", options: "Yes" / "No")
+    - **If Telegram is NOT configured**: "Configure Telegram? Recommended if you want it 24/7 live." (header: "Telegram", options: "Yes" / "No")
+    - **If Discord is NOT configured**: "Configure Discord? Connect your bot to Discord servers." (header: "Discord", options: "Yes" / "No")
+    - **If WhatsApp is NOT configured**: "Configure WhatsApp? Chat with your agent from WhatsApp — uses QR code like WhatsApp Web." (header: "WhatsApp", options: "Yes" / "No")
+    - **If security is NOT configured**: "What security level for Claude?" (header: "Security", options:
+      - "Moderate (Recommended)" (description: "Full access scoped to project directory")
+      - "Locked" (description: "Read-only — can only search and read files, no edits, bash, or web")
+      - "Strict" (description: "Can edit files but no bash or web access")
+      - "Unrestricted" (description: "Full access with no directory restriction — dangerous"))
 
-   - **Model**: Set `model` in settings to their choice (e.g. `"opus"`, `"sonnet"`, `"haiku"`, `"glm"`). Default is `"opus"` if they don't pick.
-   - **If model is `glm`**: Ask in normal free-form text for API token and set top-level `api` to that value (optional; user can skip). Only ask this token question when the selected model is `glm`.
-   - Ask whether to enable GLM fallback (kicks in automatically when your Claude token limit is hit). The fallback model is always `glm` — no other model is supported. Use AskUserQuestion: "Enable GLM fallback? Automatically switches to GLM when your Claude limit is hit." (header: "Fallback", options: "Yes — enable GLM fallback", "Skip"). If yes, ask in normal free-form text for the GLM API token (optional, user can skip). Set `fallback.model` to `"glm"` and `fallback.api` to the token if provided.
+    Then, based on their answers:
 
-   - **If yes to heartbeat**: Use AskUserQuestion again with one question:
-     - "How often should it run in minutes?" (header: "Interval", options: "5", "15", "30 (Recommended)", "60")
-     - Set `heartbeat.enabled` to `true` and `heartbeat.interval` to their answer.
-     - Ask for timezone as simple UTC offset text (example: `UTC+1`, `UTC-5`, `UTC+03:30`) and set top-level `timezone`.
-   - **If heartbeat is no but `timezone` is missing**: set top-level `timezone` to `UTC+0`.
+    - **Model**: Set `model` in settings to their choice (e.g. `"opus"`, `"sonnet"`, `"haiku"`, `"glm"`). Default is `"opus"` if they don't pick.
+    - **If model is `glm`**: Ask in normal free-form text for API token and set top-level `api` to that value (optional; user can skip). Only ask this token question when the selected model is `glm`.
+    - Ask whether to enable GLM fallback (kicks in automatically when your Claude token limit is hit). The fallback model is always `glm` — no other model is supported. Use AskUserQuestion: "Enable GLM fallback? Automatically switches to GLM when your Claude limit is hit." (header: "Fallback", options: "Yes — enable GLM fallback", "Skip"). If yes, ask in normal free-form text for the GLM API token (optional, user can skip). Set `fallback.model` to `"glm"` and `fallback.api` to the token if provided.
 
-   - **If yes to Telegram**: Do NOT use AskUserQuestion for Telegram fields. Ask in normal free-form text for two values (both optional, user can skip either):
-     - Telegram bot token (hint: create/get it from `@BotFather`)
-     - Allowed Telegram user IDs (hint: use `@userinfobot` to get your numeric ID)
-     - Set `telegram.token` and `telegram.allowedUserIds` (as array of numbers) accordingly.
-     - Note: Telegram bot runs in-process with the daemon. All components (heartbeat, cron, telegram, discord) share one Claude session.
+    - **If yes to heartbeat**: Use AskUserQuestion again with one question:
+      - "How often should it run in minutes?" (header: "Interval", options: "5", "15", "30 (Recommended)", "60")
+      - Set `heartbeat.enabled` to `true` and `heartbeat.interval` to their answer.
+      - Ask for timezone as simple UTC offset text (example: `UTC+1`, `UTC-5`, `UTC+03:30`) and set top-level `timezone`.
+    - **If heartbeat is no but `timezone` is missing**: set top-level `timezone` to `UTC+0`.
 
-   - **If yes to Discord**: Do NOT use AskUserQuestion for Discord fields. Ask in normal free-form text for two values (both optional, user can skip either):
-     - Discord bot token (hint: create a bot at https://discord.com/developers/applications → Bot → Token. Enable **Message Content Intent** under Privileged Gateway Intents.)
-     - Allowed Discord user IDs (hint: enable Developer Mode in Discord settings → right-click your profile → Copy User ID). These are large numbers — they will be stored as strings.
-     - Set `discord.token` and `discord.allowedUserIds` (as array of strings) accordingly.
-     - Listen channel IDs (optional — hint: right-click a channel in Discord with Developer Mode enabled → Copy Channel ID). Channels where the bot responds to all messages without requiring an @mention.
-     - Set `discord.listenChannels` (as array of strings) accordingly.
-     - Note: Discord bot connects via WebSocket gateway in-process with the daemon. It supports DMs, guild mentions/replies, slash commands (/start, /reset), voice messages, and image attachments. `discord.allowedUserIds` is an allowlist that applies to messages, slash commands, and button interactions.
+    - **If yes to Telegram**: Do NOT use AskUserQuestion for Telegram fields. Ask in normal free-form text for two values (both optional, user can skip either):
+      - Telegram bot token (hint: create/get it from `@BotFather`)
+      - Allowed Telegram user IDs (hint: use `@userinfobot` to get your numeric ID)
+      - Set `telegram.token` and `telegram.allowedUserIds` (as array of numbers) accordingly.
+      - Note: Telegram bot runs in-process with the daemon. All components (heartbeat, cron, telegram, discord) share one Claude session.
 
-   - **Security level mapping** — set `security.level` in settings based on their choice:
-     - "Locked" → `"locked"`
-     - "Strict" → `"strict"`
-     - "Moderate" → `"moderate"`
-     - "Unrestricted" → `"unrestricted"`
+    - **If yes to Discord**: Do NOT use AskUserQuestion for Discord fields. Ask in normal free-form text for two values (both optional, user can skip either):
+      - Discord bot token (hint: create a bot at https://discord.com/developers/applications → Bot → Token. Enable **Message Content Intent** under Privileged Gateway Intents.)
+      - Allowed Discord user IDs (hint: enable Developer Mode in Discord settings → right-click your profile → Copy User ID). These are large numbers — they will be stored as strings.
+      - Set `discord.token` and `discord.allowedUserIds` (as array of strings) accordingly.
+      - Listen channel IDs (optional — hint: right-click a channel in Discord with Developer Mode enabled → Copy Channel ID). Channels where the bot responds to all messages without requiring an @mention.
+      - Set `discord.listenChannels` (as array of strings) accordingly.
+      - Note: Discord bot connects via WebSocket gateway in-process with the daemon. It supports DMs, guild mentions/replies, slash commands (/start, /reset), voice messages, and image attachments. `discord.allowedUserIds` is an allowlist that applies to messages, slash commands, and button interactions.
 
-   - **If security is "Strict" or "Locked"**: Use AskUserQuestion to ask:
-     - "Allow any specific tools on top of the security level? (e.g. Bash(git:*) to allow only git commands)" (header: "Allow tools", options: "None — use level defaults (Recommended)", "Bash(git:*) — git only", "Bash(git:*) Bash(npm:*) — git + npm")
-     - If they pick an option with tools or type custom ones, set `security.allowedTools` to the list.
+    - **If yes to WhatsApp**: Do NOT use AskUserQuestion for WhatsApp fields. Ask in normal free-form text:
+      - Master phone number (the owner — receives all alerts and has full control). Format: country code + number without + sign, e.g. `972501234567` for Israel.
+      - Optional: additional allowed phone numbers (comma-separated).
+      - Optional: enable groups? (default: no)
+      - Set `whatsapp.enabled` to `true`, `whatsapp.masterNumber` to the number, and `whatsapp.allowedNumbers` to the list.
+      - Note: WhatsApp uses the Baileys library (WhatsApp Web protocol). On first start, a QR code will appear in the daemon terminal — scan it with WhatsApp → Settings → Linked Devices → Link a Device. The session persists locally. To disconnect, the user can unlink from WhatsApp settings or use `/heartbeat:config whatsapp disconnect`.
 
-   Update `.claude/claudeclaw/settings.json` with their answers.
+    - **Security level mapping** — set `security.level` in settings based on their choice:
+      - "Locked" → `"locked"`
+      - "Strict" → `"strict"`
+      - "Moderate" → `"moderate"`
+      - "Unrestricted" → `"unrestricted"`
 
-6. **Launch/start action**:
-   ```bash
-   mkdir -p .claude/claudeclaw/logs && nohup bun run ${CLAUDE_PLUGIN_ROOT}/src/index.ts start --web > .claude/claudeclaw/logs/daemon.log 2>&1 & echo $!
-   ```
-   Use the description "Starting ClaudeClaw server" for this command.
-   Wait 1 second, then check `cat .claude/claudeclaw/logs/daemon.log`. If it contains "Aborted: daemon already running", tell the user and exit.
-   - Read `.claude/claudeclaw/settings.json` for `web.port` (default `4632` if missing) and `web.host` (default `127.0.0.1`).
-   - Then try to open the dashboard directly:
-     - Linux: `xdg-open http://<HOST>:<PORT>`
-     - macOS: `open http://<HOST>:<PORT>`
-     - If open command fails, print the URL clearly so user can open it manually.
+    - **If security is "Strict" or "Locked"**: Use AskUserQuestion to ask:
+      - "Allow any specific tools on top of the security level? (e.g. Bash(git:*) to allow only git commands)" (header: "Allow tools", options: "None — use level defaults (Recommended)", "Bash(git:*) — git only", "Bash(git:*) Bash(npm:*) — git + npm")
+      - If they pick an option with tools or type custom ones, set `security.allowedTools` to the list.
 
-7. **Capture session ID**: Read `.claude/claudeclaw/session.json` and extract the `sessionId` field. This is the shared Claude session used by the daemon for heartbeat, jobs, Telegram, and Discord.
+    Update `.claude/claudeclaw/settings.json` with their answers.
 
-8. **Report**: Print the ASCII art below then show the PID, session, status info, Telegram bot next step, and the Web UI URL.
+6.  **Launch/start action**:
+    ```bash
+    mkdir -p .claude/claudeclaw/logs && nohup bun run ${CLAUDE_PLUGIN_ROOT}/src/index.ts start --web > .claude/claudeclaw/logs/daemon.log 2>&1 & echo $!
+    ```
+    Use the description "Starting ClaudeClaw server" for this command.
+    Wait 1 second, then check `cat .claude/claudeclaw/logs/daemon.log`. If it contains "Aborted: daemon already running", tell the user and exit.
+    - Read `.claude/claudeclaw/settings.json` for `web.port` (default `4632` if missing) and `web.host` (default `127.0.0.1`).
+    - Then try to open the dashboard directly:
+      - Linux: `xdg-open http://<HOST>:<PORT>`
+      - macOS: `open http://<HOST>:<PORT>`
+      - If open command fails, print the URL clearly so user can open it manually.
+
+7.  **Capture session ID**: Read `.claude/claudeclaw/session.json` and extract the `sessionId` field. This is the shared Claude session used by the daemon for heartbeat, jobs, Telegram, and Discord.
+
+8.  **Report**: Print the ASCII art below then show the PID, session, status info, Telegram bot next step, and the Web UI URL.
 
 CRITICAL: Output the ASCII art block below EXACTLY as-is inside a markdown code block. Do NOT re-indent, re-align, or adjust ANY whitespace. Copy every character verbatim. Only replace `<PID>` and `<WORKING_DIR>` with actual values.
 
@@ -147,6 +157,11 @@ Go to your bot, send `/start`, and start talking.
 DM your bot directly — no server invite needed: `https://discord.com/users/<DISCORD_BOT_ID>`
 Or mention it in any server it's in. Use `/start` and `/reset` slash commands.
 To get `<DISCORD_BOT_ID>`: read the daemon log for the bot's user ID (shown in the "Ready as <name> (<ID>)" line).
+
+**To start chatting on WhatsApp**
+The QR code should appear in the daemon log. Scan it with WhatsApp → Settings → Linked Devices.
+Once connected, message the linked number from your phone.
+To disconnect: unlink from WhatsApp settings, or use `/heartbeat:config whatsapp disconnect`.
 
 **To talk to your agent directly on Claude Code**
 `cd <WORKING_DIR> && claude --resume <SESSION_ID>`
@@ -187,6 +202,13 @@ Defaults: `WEB_HOST=127.0.0.1`, `WEB_PORT=4632` unless changed via settings or `
     "allowedUserIds": ["123456789012345678"],
     "listenChannels": ["987654321098765432"]
   },
+  "whatsapp": {
+    "enabled": true,
+    "masterNumber": "972501234567",
+    "allowedNumbers": [],
+    "groups": { "enabled": false, "allowedGroups": [], "mentionOnly": true },
+    "alerts": { "forwardHeartbeat": true, "forwardJobs": true, "newContact": true }
+  },
   "security": {
     "level": "moderate",
     "allowedTools": [],
@@ -208,6 +230,15 @@ Defaults: `WEB_HOST=127.0.0.1`, `WEB_PORT=4632` unless changed via settings or `
 - `discord.token` — Discord bot token from the Developer Portal
 - `discord.allowedUserIds` — array of string Discord user IDs (snowflakes) allowed to interact
 - `discord.listenChannels` — array of string channel IDs where the bot responds to all messages without requiring an @mention
+- `whatsapp.enabled` — whether to start the WhatsApp bridge
+- `whatsapp.masterNumber` — owner phone number (country code + number, no + sign, e.g. `972501234567`)
+- `whatsapp.allowedNumbers` — additional phone numbers allowed to chat
+- `whatsapp.groups.enabled` — respond in group chats
+- `whatsapp.groups.allowedGroups` — group JIDs to respond in (empty = all groups when enabled)
+- `whatsapp.groups.mentionOnly` — only respond when @mentioned in groups
+- `whatsapp.alerts.forwardHeartbeat` — forward heartbeat results to master number
+- `whatsapp.alerts.forwardJobs` — forward cron job results to master number
+- `whatsapp.alerts.newContact` — alert master when an unknown number messages
 - `security.level` — one of: `locked`, `strict`, `moderate`, `unrestricted`
 - `security.allowedTools` — extra tools to allow on top of the level (e.g. `["Bash(git:*)"]`)
 - `security.disallowedTools` — tools to block on top of the level

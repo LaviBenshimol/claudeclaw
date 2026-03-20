@@ -214,6 +214,15 @@ export const pageScript = String.raw`    const $ = (id) => document.getElementBy
           : "Not configured",
       });
 
+      pills.push({
+        cls: state.whatsapp && state.whatsapp.enabled ? "ok" : "warn",
+        icon: "📱",
+        label: "WhatsApp",
+        value: state.whatsapp && state.whatsapp.enabled
+          ? ("Master: " + (state.whatsapp.masterNumber || "not set"))
+          : "Not configured",
+      });
+
       return pills;
     }
 

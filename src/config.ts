@@ -26,6 +26,13 @@ const DEFAULT_SETTINGS: Settings = {
   },
   telegram: { token: "", allowedUserIds: [] },
   discord: { token: "", allowedUserIds: [], listenChannels: [] },
+  whatsapp: {
+    enabled: false,
+    masterNumber: "",
+    allowedNumbers: [],
+    groups: { enabled: false, allowedGroups: [], mentionOnly: true },
+    alerts: { forwardHeartbeat: true, forwardJobs: true, newContact: true },
+  },
   security: { level: "moderate", allowedTools: [], disallowedTools: [] },
   web: { enabled: false, host: "127.0.0.1", port: 4632 },
   stt: { baseUrl: "", model: "" },
@@ -56,6 +63,26 @@ export interface DiscordConfig {
   listenChannels: string[]; // Channel IDs where bot responds to all messages (no mention needed)
 }
 
+export interface WhatsAppGroupConfig {
+  enabled: boolean;
+  allowedGroups: string[]; // Group JIDs to respond in (empty = all groups when enabled)
+  mentionOnly: boolean;    // Only respond when @mentioned in groups
+}
+
+export interface WhatsAppAlertConfig {
+  forwardHeartbeat: boolean;
+  forwardJobs: boolean;
+  newContact: boolean;     // Alert masterNumber when an unknown number messages
+}
+
+export interface WhatsAppConfig {
+  enabled: boolean;
+  masterNumber: string;        // Owner phone number — receives all alerts
+  allowedNumbers: string[];    // Other numbers allowed to chat
+  groups: WhatsAppGroupConfig;
+  alerts: WhatsAppAlertConfig;
+}
+
 export type SecurityLevel =
   | "locked"
   | "strict"
@@ -77,6 +104,7 @@ export interface Settings {
   heartbeat: HeartbeatConfig;
   telegram: TelegramConfig;
   discord: DiscordConfig;
+  whatsapp: WhatsAppConfig;
   security: SecurityConfig;
   web: WebConfig;
   stt: SttConfig;
@@ -160,6 +188,25 @@ function parseSettings(raw: Record<string, any>, discordUserIds?: string[]): Set
       listenChannels: Array.isArray(raw.discord?.listenChannels)
         ? raw.discord.listenChannels.map(String)
         : [],
+    },
+    whatsapp: {
+      enabled: raw.whatsapp?.enabled ?? false,
+      masterNumber: typeof raw.whatsapp?.masterNumber === "string" ? raw.whatsapp.masterNumber.trim() : "",
+      allowedNumbers: Array.isArray(raw.whatsapp?.allowedNumbers)
+        ? raw.whatsapp.allowedNumbers.map(String)
+        : [],
+      groups: {
+        enabled: raw.whatsapp?.groups?.enabled ?? false,
+        allowedGroups: Array.isArray(raw.whatsapp?.groups?.allowedGroups)
+          ? raw.whatsapp.groups.allowedGroups.map(String)
+          : [],
+        mentionOnly: raw.whatsapp?.groups?.mentionOnly ?? true,
+      },
+      alerts: {
+        forwardHeartbeat: raw.whatsapp?.alerts?.forwardHeartbeat ?? true,
+        forwardJobs: raw.whatsapp?.alerts?.forwardJobs ?? true,
+        newContact: raw.whatsapp?.alerts?.newContact ?? true,
+      },
     },
     security: {
       level,
