@@ -51,6 +51,63 @@ let sock = null;
 let isConnected = false;
 let connectedUser = null;
 
+// ── LID → Phone number resolution map ─────────────────────────
+// WhatsApp assigns LIDs (Linked Identity IDs) as privacy aliases.
+// Baileys 6.x doesn't include phone numbers in messages from LID senders.
+// We build this map from contacts.upsert events and persist it.
+const lidToPhone = new Map();  // "203693320314910" → "972508800914"
+const phoneToLid = new Map();  // reverse lookup
+const LID_MAP_FILE = path.join(AUTH_DIR, "lid-map.json");
+
+function loadLidMap() {
+  try {
+    if (fs.existsSync(LID_MAP_FILE)) {
+      const data = JSON.parse(fs.readFileSync(LID_MAP_FILE, "utf-8"));
+      for (const [lid, phone] of Object.entries(data)) {
+        lidToPhone.set(lid, phone);
+        phoneToLid.set(phone, lid);
+      }
+      console.log(`[WhatsApp Bridge] Loaded ${lidToPhone.size} LID mappings`);
+    }
+  } catch (err) {
+    console.error(`[WhatsApp Bridge] Failed to load LID map: ${err.message}`);
+  }
+}
+
+function saveLidMap() {
+  try {
+    fs.mkdirSync(path.dirname(LID_MAP_FILE), { recursive: true });
+    const obj = Object.fromEntries(lidToPhone);
+    fs.writeFileSync(LID_MAP_FILE, JSON.stringify(obj, null, 2));
+  } catch (err) {
+    console.error(`[WhatsApp Bridge] Failed to save LID map: ${err.message}`);
+  }
+}
+
+// Resolve a JID/LID to a clean phone number
+function resolveToPhone(jid) {
+  if (!jid) return "";
+  // Already a phone JID: "972508800914@s.whatsapp.net"
+  if (jid.endsWith("@s.whatsapp.net")) {
+    return jid.replace("@s.whatsapp.net", "").replace(/:.*/,"");
+  }
+  // LID format: "203693320314910@lid"
+  if (jid.endsWith("@lid")) {
+    const lidNum = jid.replace("@lid", "");
+    const phone = lidToPhone.get(lidNum);
+    if (phone) {
+      console.log(`[WhatsApp Bridge] Resolved LID ${lidNum} → phone ${phone}`);
+      return phone;
+    }
+    console.log(`[WhatsApp Bridge] Unknown LID ${lidNum} — no phone mapping yet`);
+    return `lid:${lidNum}`;  // prefix so adapter knows it's unresolved
+  }
+  // Bare number or other format
+  return jid.replace(/@.*/, "").replace(/:.*/,"");
+}
+
+loadLidMap();
+
 // ── Forward incoming message to ClaudeClaw adapter ────────────
 async function forwardToClaudeClaw(sender, text, isGroup, groupJid, groupName, mentionedMe) {
   const payload = JSON.stringify({
@@ -149,6 +206,51 @@ async function startWhatsApp() {
 
   sock.ev.on("creds.update", saveCreds);
 
+  // ── Contact updates — build LID → Phone map ──────────────────
+  sock.ev.on("contacts.upsert", (contacts) => {
+    let newMappings = 0;
+    for (const contact of contacts) {
+      // contact.id is phone JID ("972508800914@s.whatsapp.net")
+      // contact.lid is LID JID ("203693320314910@lid")
+      const phoneJid = contact.id;
+      const lidJid = contact.lid;
+      if (phoneJid && lidJid) {
+        const phone = phoneJid.replace("@s.whatsapp.net", "").replace(/:.*/,"");
+        const lid = lidJid.replace("@lid", "");
+        if (!lidToPhone.has(lid)) {
+          newMappings++;
+        }
+        lidToPhone.set(lid, phone);
+        phoneToLid.set(phone, lid);
+      }
+    }
+    if (newMappings > 0) {
+      console.log(`[WhatsApp Bridge] Learned ${newMappings} new LID→Phone mappings (total: ${lidToPhone.size})`);
+      saveLidMap();
+    }
+  });
+
+  // Also try messaging-history.set which fires on initial sync
+  sock.ev.on("messaging-history.set", ({ contacts: histContacts }) => {
+    if (!histContacts || !histContacts.length) return;
+    let newMappings = 0;
+    for (const contact of histContacts) {
+      const phoneJid = contact.id;
+      const lidJid = contact.lid;
+      if (phoneJid && lidJid) {
+        const phone = phoneJid.replace("@s.whatsapp.net", "").replace(/:.*/,"");
+        const lid = lidJid.replace("@lid", "");
+        if (!lidToPhone.has(lid)) newMappings++;
+        lidToPhone.set(lid, phone);
+        phoneToLid.set(phone, lid);
+      }
+    }
+    if (newMappings > 0) {
+      console.log(`[WhatsApp Bridge] History sync: ${newMappings} new LID→Phone mappings (total: ${lidToPhone.size})`);
+      saveLidMap();
+    }
+  });
+
   // Incoming messages
   sock.ev.on("messages.upsert", async ({ messages, type }) => {
     if (type !== "notify") return;
@@ -157,9 +259,10 @@ async function startWhatsApp() {
       if (msg.key.fromMe) continue;
 
       const isGroup = msg.key.remoteJid.endsWith("@g.us");
-      const sender = isGroup
-        ? (msg.key.participant || "").replace("@s.whatsapp.net", "")
-        : msg.key.remoteJid.replace("@s.whatsapp.net", "");
+      const rawSenderJid = isGroup
+        ? (msg.key.participant || "")
+        : msg.key.remoteJid;
+      const sender = resolveToPhone(rawSenderJid);
 
       const text =
         msg.message?.conversation ||
@@ -205,9 +308,10 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json");
 
   if (req.method === "GET" && req.url === "/status") {
-    res.end(JSON.stringify({
+     res.end(JSON.stringify({
       connected: isConnected,
       user: connectedUser ? { id: connectedUser.id, name: connectedUser.name } : null,
+      lidMappings: Object.fromEntries(lidToPhone),
     }));
     return;
   }
