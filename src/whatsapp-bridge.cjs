@@ -61,13 +61,38 @@ const LID_MAP_FILE = path.join(AUTH_DIR, "lid-map.json");
 
 function loadLidMap() {
   try {
+    // 1. Read our own persisted map
     if (fs.existsSync(LID_MAP_FILE)) {
       const data = JSON.parse(fs.readFileSync(LID_MAP_FILE, "utf-8"));
       for (const [lid, phone] of Object.entries(data)) {
         lidToPhone.set(lid, phone);
         phoneToLid.set(phone, lid);
       }
+    }
+    // 2. Read Baileys' native lid-mapping-{phone}.json files from auth dir
+    //    These are auto-created by Baileys and contain the LID string
+    if (fs.existsSync(AUTH_DIR)) {
+      const files = fs.readdirSync(AUTH_DIR);
+      for (const file of files) {
+        const match = file.match(/^lid-mapping-(\d+)\.json$/);
+        if (match) {
+          const phone = match[1];
+          try {
+            const raw = fs.readFileSync(path.join(AUTH_DIR, file), "utf-8");
+            const lid = JSON.parse(raw);
+            if (typeof lid === "string" && lid.length > 0) {
+              lidToPhone.set(lid, phone);
+              phoneToLid.set(phone, lid);
+            }
+          } catch { /* skip corrupt files */ }
+        }
+      }
+    }
+    if (lidToPhone.size > 0) {
       console.log(`[WhatsApp Bridge] Loaded ${lidToPhone.size} LID mappings`);
+      for (const [lid, phone] of lidToPhone) {
+        console.log(`  LID ${lid} -> phone ${phone}`);
+      }
     }
   } catch (err) {
     console.error(`[WhatsApp Bridge] Failed to load LID map: ${err.message}`);
@@ -94,10 +119,30 @@ function resolveToPhone(jid) {
   // LID format: "203693320314910@lid"
   if (jid.endsWith("@lid")) {
     const lidNum = jid.replace("@lid", "");
+    // 1. Check our persistent map
     const phone = lidToPhone.get(lidNum);
     if (phone) {
-      console.log(`[WhatsApp Bridge] Resolved LID ${lidNum} → phone ${phone}`);
+      console.log(`[WhatsApp Bridge] Resolved LID ${lidNum} → phone ${phone} (from map)`);
       return phone;
+    }
+    // 2. Check Baileys v7 runtime signalRepository.lidMapping
+    if (sock && sock.signalRepository && sock.signalRepository.lidMapping) {
+      try {
+        const mapping = sock.signalRepository.lidMapping;
+        // The mapping may be a Map or object with LID→Phone entries
+        const resolved = typeof mapping.get === 'function' ? mapping.get(jid) : mapping[jid];
+        if (resolved) {
+          const resolvedPhone = resolved.replace("@s.whatsapp.net", "").replace(/:.*/,"");
+          console.log(`[WhatsApp Bridge] Resolved LID ${lidNum} → phone ${resolvedPhone} (from signalRepository)`);
+          // Cache it
+          lidToPhone.set(lidNum, resolvedPhone);
+          phoneToLid.set(resolvedPhone, lidNum);
+          saveLidMap();
+          return resolvedPhone;
+        }
+      } catch (err) {
+        console.log(`[WhatsApp Bridge] signalRepository.lidMapping error: ${err.message}`);
+      }
     }
     console.log(`[WhatsApp Bridge] Unknown LID ${lidNum} — no phone mapping yet`);
     return `lid:${lidNum}`;  // prefix so adapter knows it's unresolved
@@ -259,10 +304,30 @@ async function startWhatsApp() {
       if (msg.key.fromMe) continue;
 
       const isGroup = msg.key.remoteJid.endsWith("@g.us");
-      const rawSenderJid = isGroup
-        ? (msg.key.participant || "")
-        : msg.key.remoteJid;
-      const sender = resolveToPhone(rawSenderJid);
+
+      // Priority 1: msg.key.senderPn (Baileys v7 — direct phone number)
+      // Priority 2: resolve from JID/LID via map + signalRepository
+      let sender = "";
+      if (msg.key.senderPn) {
+        sender = msg.key.senderPn.replace("@s.whatsapp.net", "").replace(/:.*/,"");
+        console.log(`[WhatsApp Bridge] Got sender phone from senderPn: ${sender}`);
+        // Also learn the LID mapping if we have both
+        const rawJid = isGroup ? (msg.key.participant || "") : msg.key.remoteJid;
+        if (rawJid.endsWith("@lid")) {
+          const lid = rawJid.replace("@lid", "");
+          if (!lidToPhone.has(lid)) {
+            lidToPhone.set(lid, sender);
+            phoneToLid.set(sender, lid);
+            saveLidMap();
+            console.log(`[WhatsApp Bridge] Learned LID mapping: ${lid} → ${sender}`);
+          }
+        }
+      } else {
+        const rawSenderJid = isGroup
+          ? (msg.key.participant || "")
+          : msg.key.remoteJid;
+        sender = resolveToPhone(rawSenderJid);
+      }
 
       const text =
         msg.message?.conversation ||

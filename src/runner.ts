@@ -76,7 +76,8 @@ async function runClaudeOnce(
   baseArgs: string[],
   model: string,
   api: string,
-  baseEnv: Record<string, string>
+  baseEnv: Record<string, string>,
+  stdinPrompt?: string,
 ): Promise<{ rawStdout: string; stderr: string; exitCode: number }> {
   const args = [...baseArgs];
   const normalizedModel = model.trim().toLowerCase();
@@ -85,8 +86,15 @@ async function runClaudeOnce(
   const proc = Bun.spawn(args, {
     stdout: "pipe",
     stderr: "pipe",
+    stdin: stdinPrompt ? "pipe" : undefined,
     env: buildChildEnv(baseEnv, model, api),
   });
+
+  // Write prompt to stdin if provided (avoids Windows command line length limit)
+  if (stdinPrompt && proc.stdin) {
+    proc.stdin.write(stdinPrompt);
+    proc.stdin.end();
+  }
 
   const [rawStdout, stderr] = await Promise.all([
     new Response(proc.stdout).text(),
@@ -246,7 +254,8 @@ async function execClaude(name: string, prompt: string): Promise<RunResult> {
   // New session: use json output to capture Claude's session_id
   // Resumed session: use text output with --resume
   const outputFormat = isNew ? "json" : "text";
-  const args = ["claude", "-p", prompt, "--output-format", outputFormat, ...securityArgs];
+  // Use stdin pipe for prompt to avoid Windows command line length limits
+  const args = ["claude", "-p", "-", "--output-format", outputFormat, ...securityArgs];
 
   if (!isNew) {
     args.push("--resume", existing.sessionId);
@@ -280,7 +289,7 @@ async function execClaude(name: string, prompt: string): Promise<RunResult> {
   const { CLAUDECODE: _, ...cleanEnv } = process.env;
   const baseEnv = { ...cleanEnv } as Record<string, string>;
 
-  let exec = await runClaudeOnce(args, primaryConfig.model, primaryConfig.api, baseEnv);
+  let exec = await runClaudeOnce(args, primaryConfig.model, primaryConfig.api, baseEnv, prompt);
   const primaryRateLimit = extractRateLimitMessage(exec.rawStdout, exec.stderr);
   let usedFallback = false;
 
@@ -288,7 +297,7 @@ async function execClaude(name: string, prompt: string): Promise<RunResult> {
     console.warn(
       `[${new Date().toLocaleTimeString()}] Claude limit reached; retrying with fallback${fallbackConfig.model ? ` (${fallbackConfig.model})` : ""}...`
     );
-    exec = await runClaudeOnce(args, fallbackConfig.model, fallbackConfig.api, baseEnv);
+    exec = await runClaudeOnce(args, fallbackConfig.model, fallbackConfig.api, baseEnv, prompt);
     usedFallback = true;
   }
 

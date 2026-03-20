@@ -202,9 +202,9 @@ export function startBridge(debug = false): void {
   startCallbackServer();
 
   const nodePath = process.platform === "win32" ? "node" : "node";
-  const bridgeScript = join(import.meta.dir, "..", "src", "whatsapp-bridge.js");
+  const bridgeScript = join(import.meta.dir, "..", "src", "whatsapp-bridge.cjs");
   // Resolve bridge script relative to the installation
-  const scriptPath = join(import.meta.dir, "whatsapp-bridge.js");
+  const scriptPath = join(import.meta.dir, "whatsapp-bridge.cjs");
 
   bridgeProcess = spawn(nodePath, [scriptPath], {
     env: {
